@@ -6,7 +6,7 @@ This repository contains a dedicated pipeline for running Recurrent Neural Netwo
 
 ## 🚀 Key Features
 
-- **Trading Strategy Backtesting**: Runs full trading strategy backtest experiments matching the pattern and data usage at `gostocks/experiments/agent02-local`:
+- **Trading Strategy Backtesting**: Runs full trading strategy backtest experiments :
   - Iterates over daily trading dates across IBEX portfolio components (`SAN`, `BBVA`, `ITX`, `TEF`, `IAG`, etc.)
   - Evaluates buy/sell decisions using an automated portfolio `Wallet`
   - Tracks total return, win rate, realized PnL, cash, and market value
@@ -50,11 +50,11 @@ pip install -r requirements.txt
 ### 3. Configure Environment Variables
 Create or verify `.env` in the root directory:
 ```env
-PROJECT_ID=banca-march-379915
+PROJECT_ID=YOURPROJECT
 LOCATION=europe-west1
-STAGING_BUCKET=gs://banca-march-models-hp
-MODEL_BUCKET_NAME=banca-march-models
-IMAGE_URI=europe-docker.pkg.dev/banca-march-379915/vertexai/rnn_lstm_exp_vai:latest
+STAGING_BUCKET=gs://YOURBUCKET
+MODEL_BUCKET_NAME=YOURBUCKET
+IMAGE_URI=europe-docker.pkg.dev/YOURPROJECT/vertexai/rnn_lstm_exp_vai:latest
 BIGQUERY_DATASET=bolsa
 EXPERIMENT_NAME=rnn-lstm-trading-experiment
 ```
