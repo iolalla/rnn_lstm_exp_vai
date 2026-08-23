@@ -11,6 +11,7 @@ COPY shared /app/shared
 
 # Copy experiment script
 COPY experiment.py /app/experiment.py
-
+# Copy Environment variables
+COPY .env /app/.env
 # Default entry point
 ENTRYPOINT ["python", "experiment.py"]

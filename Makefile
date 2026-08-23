@@ -12,7 +12,7 @@ help: ## show help message
 build: ## Build the Docker image (must be run from repository root)
 	docker build -f Dockerfile -t $(IMAGE_URI) .
 
-push: ## Push the Docker image to Container/Artifact Registry
+push: build ## Push the Docker image to Container/Artifact Registry
 	docker push $(IMAGE_URI)
 
 cloud-build: ## Build the Docker image using Google Cloud Build (no local Docker required)
@@ -20,11 +20,10 @@ cloud-build: ## Build the Docker image using Google Cloud Build (no local Docker
 
 experiment: ## Run local trading strategy backtest experiment
 	uv run python3 experiment.py \
-		--file1=data/IBEX-COMP-2021.csv \
-		--file2=data/IBEX-COMP-2022.csv \
+		--filedata=$(VAL_FILEDATA) \
 		--modelfile=model.h5
 
 job: ## Submit the experiment job to Google Cloud Vertex AI
 	uv run python3 job.py
 
-all: cloud-build push ## Build and push the image
+all: push job ## Build and push the image

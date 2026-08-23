@@ -40,10 +40,10 @@ IMAGE_URI = os.getenv("IMAGE_URI", "europe-docker.pkg.dev/banca-march-379915/ver
 SERVICE_ACCOUNT = os.getenv("SERVICE_ACCOUNT")
 BIGQUERY_DATASET = os.getenv("BIGQUERY_DATASET", "bolsa")
 EXPERIMENT_NAME = os.getenv("EXPERIMENT_NAME", "rnn-lstm-trading-experiment")
+TENSORBOARD_NAME = os.getenv("TENSORBOARD_NAME", f"{EXPERIMENT_NAME}-tensorboard")
 
-FILE1 = os.getenv("EXP_FILE1", f"{STAGING_BUCKET}/data/IBEX-COMP-2021.csv")
-FILE2 = os.getenv("EXP_FILE2", f"{STAGING_BUCKET}/data/IBEX-COMP-2022.csv")
-MODEL_FILE = os.getenv("EXP_MODELFILE", f"{STAGING_BUCKET}/rnn_lstm_hp_vai/best_model.h5")
+VAL_FILEDATA = os.getenv("VAL_FILEDATA", f"{STAGING_BUCKET}/data/reall-complete-IBEX-2021.csv")
+MODEL_FILE = os.getenv("MODEL_FILE", os.getenv("EXP_MODELFILE", f"{STAGING_BUCKET}/best_model.h5"))
 
 RUN_JOB_NAME = f"rnn-lstm-experiment-{int(time.time())}"
 
@@ -77,6 +77,19 @@ def main():
 
     aiplatform.init(project=PROJECT_ID, location=LOCATION, staging_bucket=STAGING_BUCKET, credentials=creds)
 
+    tensorboards = aiplatform.Tensorboard.list(
+        filter=f'display_name="{TENSORBOARD_NAME}"',
+        project=PROJECT_ID,
+        location=LOCATION,
+        credentials=creds,
+    )
+    tensorboard = tensorboards[0] if tensorboards else aiplatform.Tensorboard.create(
+        display_name=TENSORBOARD_NAME,
+        project=PROJECT_ID,
+        location=LOCATION,
+        credentials=creds,
+    )
+
     worker_pool_specs = [
         {
             "machine_spec": {
@@ -85,10 +98,19 @@ def main():
             "replica_count": 1,
             "container_spec": {
                 "image_uri": IMAGE_URI,
+                "env": [
+                    {"name": "PROJECT_ID", "value": PROJECT_ID},
+                    {"name": "LOCATION", "value": LOCATION},
+                    {"name": "STAGING_BUCKET", "value": STAGING_BUCKET},
+                    {"name": "MODEL_BUCKET_NAME", "value": MODEL_BUCKET_NAME},
+                    {"name": "BIGQUERY_DATASET", "value": BIGQUERY_DATASET},
+                    {"name": "EXPERIMENT_NAME", "value": EXPERIMENT_NAME},
+                    {"name": "EXPERIMENT_RUN_NAME", "value": RUN_JOB_NAME},
+                    {"name": "TENSORBOARD_RESOURCE_NAME", "value": tensorboard.resource_name},
+                ],
                 "command": ["python3", "experiment.py"],
                 "args": [
-                    f"--file1={FILE1}",
-                    f"--file2={FILE2}",
+                    f"--filedata={VAL_FILEDATA}",
                     f"--modelfile={MODEL_FILE}"
                 ]
             },
@@ -102,7 +124,12 @@ def main():
         base_output_dir=f"{STAGING_BUCKET}/experiments/{RUN_JOB_NAME}"
     )
 
-    custom_job.run(service_account=SERVICE_ACCOUNT, sync=True)
+    custom_job.run(
+        service_account=SERVICE_ACCOUNT,
+        tensorboard=tensorboard.resource_name,
+        scheduling_strategy=aiplatform.compat.types.custom_job.Scheduling.Strategy.SPOT,
+        sync=True,
+    )
     logging.info("Vertex AI Experiment CustomJob finished successfully!")
 
 

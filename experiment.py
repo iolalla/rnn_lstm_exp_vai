@@ -60,6 +60,9 @@ STAGING_BUCKET = os.getenv("STAGING_BUCKET", "gs://banca-march-models-hp")
 MODEL_BUCKET_NAME = os.getenv("MODEL_BUCKET_NAME", "banca-march-models").replace("gs://", "")
 BIGQUERY_DATASET = os.getenv("BIGQUERY_DATASET", "bolsa")
 EXPERIMENT_NAME = os.getenv("EXPERIMENT_NAME", "rnn-lstm-trading-experiment")
+VAL_FILEDATA = os.getenv("VAL_FILEDATA", "data/IBEX-COMP-2021.csv")
+EXPERIMENT_RUN_NAME = os.getenv("EXPERIMENT_RUN_NAME")
+TENSORBOARD_RESOURCE_NAME = os.getenv("TENSORBOARD_RESOURCE_NAME")
 
 
 class GcloudCredentials(BaseCredentials):
@@ -250,8 +253,7 @@ def log_experiment_to_bigquery(run_name: str, modelfile: str, params: dict, metr
 
 
 def experiment(
-    file1: str = "data/IBEX-COMP-2021.csv",
-    file2: str = "data/IBEX-COMP-2022.csv",
+    filedata: str = VAL_FILEDATA,
     modelfile: str = "model.h5"
 ):
     """Executes a Vertex AI Experiment & backtest matching the agent02-local pattern."""
@@ -273,8 +275,7 @@ def experiment(
     logging.info("STARTING VERTEX AI EXPERIMENT (RNN LSTM BACKTEST)")
     logging.info("=" * 60)
 
-    local_file1 = download_if_gcs(file1, "/tmp/ibex_2021.csv")
-    local_file2 = download_if_gcs(file2, "/tmp/ibex_2022.csv")
+    local_file = download_if_gcs(filedata, "/tmp/ibex_data.csv")
     local_modelfile = download_if_gcs(modelfile, "/tmp/model.h5")
 
     if not os.path.exists(local_modelfile):
@@ -306,13 +307,12 @@ def experiment(
             except Exception as e2:
                 logging.warning(f"Failed to load weights: {e2}. Continuing with baseline model.")
 
-    data1 = pd.read_csv(local_file1)
-    data2 = pd.read_csv(local_file2)
-    data = data2.sort_values(by=['Date'], ascending=True)
+    data = pd.read_csv(local_file)
+    data['Date'] = data['Date'].astype(str).str.replace('-', '', regex=False).astype(int)
+    data = data.sort_values(by=['Date'], ascending=True)
     fechasz = pd.unique(data['Date'].to_numpy())
 
-    dataoriginal = pd.concat([data1, data2])
-    dataoriginal = dataoriginal.sort_values(by=['Date'], ascending=True)
+    dataoriginal = data.copy()
 
     components = [
         'FDR', 'COL', 'MRL', 'ELE', 'MAP', 'FER', 'MTS', 'TEF',
@@ -322,10 +322,19 @@ def experiment(
     ]
 
     wallet = Wallet(INITIAL_CASH, [], [])
+    tensorboard_metrics = []
 
-    for fechaz in fechasz:
+    for step, fechaz in enumerate(fechasz):
         logging.info(f"PROCESSING DATE: {fechaz}")
         predictall(cuando=fechaz, model=model, wallet=wallet, dataoriginal=dataoriginal, components=components)
+        step_data = dataoriginal[dataoriginal['Date'] == fechaz]
+        step_prices = dict(zip(step_data['Ticker'], step_data['Close']))
+        step_value = wallet.get_total_value(step_prices)
+        tensorboard_metrics.append({
+            "step": step,
+            "total_portfolio_value": float(step_value),
+            "return_pct": float((step_value / INITIAL_CASH - 1) * 100),
+        })
 
     last_date = int(np.max(fechasz))
     last_day = dataoriginal[dataoriginal['Date'] == last_date]
@@ -338,8 +347,7 @@ def experiment(
 
     params = {
         "model_file": modelfile,
-        "file1": file1,
-        "file2": file2,
+        "filedata": filedata,
         "initial_cash": INITIAL_CASH,
         "window_size": WINDOW_SIZE,
         "min_date": min_date,
@@ -350,7 +358,7 @@ def experiment(
     logging.info(f"Parameters: {params}")
 
     # Google Cloud Vertex AI Experiment Logging
-    run_name = f"rnn-lstm-run-{dt.now():%Y%m%d-%H%M%S}"
+    run_name = EXPERIMENT_RUN_NAME or f"rnn-lstm-run-{dt.now():%Y%m%d-%H%M%S}"
     try:
         creds = get_gcp_credentials()
         aiplatform.init(
@@ -362,9 +370,15 @@ def experiment(
         )
         
         logging.info(f"Logging to Vertex AI Experiment '{EXPERIMENT_NAME}' (Run: '{run_name}')...")
-        with aiplatform.start_run(run_name) as run:
+        with aiplatform.start_run(
+            run_name,
+            tensorboard=TENSORBOARD_RESOURCE_NAME,
+        ) as run:
             aiplatform.log_params(params)
             aiplatform.log_metrics(metrics)
+            for series_metric in tensorboard_metrics:
+                step = series_metric.pop("step")
+                aiplatform.log_time_series_metrics(series_metric, step=step)
             
         logging.info(f"Successfully logged experiment metrics to Vertex AI Experiment '{EXPERIMENT_NAME}'!")
     except Exception as e:
